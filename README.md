@@ -510,7 +510,7 @@ one-off command, no app container started
 | `pg_secret.yml` | Secret `postgres-secret` | `POSTGRES_USER`, `POSTGRES_PASSWORD` |
 | `pg_service.yml` | Service `postgres-service` (ClusterIP) | адрес БД внутри кластера |
 | `pg_deployment.yml` | Deployment `postgres` | PostgreSQL 14 |
-| `nextcloud.yml` | Secret `nextcloud-secret`, ConfigMap `nextcloud-configmap`, Deployment `nextcloud` | Nextcloud с пробами |
+| `nextcloud.yml` | Secret `nextcloud-secret`, ConfigMap `nextcloud-configmap`, Deployment `nextcloud` | Nextcloud с собственной конфигурацией и пробами |
 | `nextcloud_service.yml` | Service `nextcloud` (NodePort) | доступ к Nextcloud снаружи |
 
 ## Что изменено по заданию
@@ -518,14 +518,14 @@ one-off command, no app container started
 1. **PostgreSQL: логин и пароль перенесены из ConfigMap в Secret.**
    В `postgres-configmap` остался только `POSTGRES_DB`. `POSTGRES_USER` и
    `POSTGRES_PASSWORD` лежат в новом `postgres-secret`. Postgres получает
-   обе сущности через `envFrom` (`configMapRef` + `secretRef`), а Nextcloud
-   берёт логин и пароль БД из того же секрета через `secretKeyRef`.
+   обе сущности через `envFrom` (`configMapRef` + `secretRef`).
 2. **Nextcloud: переменные перенесены из Deployment в ConfigMap.**
-   `NEXTCLOUD_UPDATE`, `ALLOW_EMPTY_PASSWORD`, `POSTGRES_HOST`,
+   `NEXTCLOUD_UPDATE`, `ALLOW_EMPTY_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_DB`,
    `NEXTCLOUD_TRUSTED_DOMAINS` и `NEXTCLOUD_ADMIN_USER` теперь находятся в
-   `nextcloud-configmap` и подключаются через `envFrom`. В `env` Deployment'а
-   остались только ссылки на чужие ConfigMap/Secret: `POSTGRES_DB`,
-   `POSTGRES_USER`, `POSTGRES_PASSWORD`, `NEXTCLOUD_ADMIN_PASSWORD`.
+   `nextcloud-configmap`, а `NEXTCLOUD_ADMIN_PASSWORD`, `POSTGRES_USER` и
+   `POSTGRES_PASSWORD` — в `nextcloud-secret`. Deployment подключает оба
+   объекта через `envFrom` и не ссылается на объекты PostgreSQL (см.
+   «Исправление после проверки» ниже).
 3. **Nextcloud: добавлены пробы.** Все три проверяют `GET /status.php`:
 
    | Проба | Что делает | Параметры |
@@ -542,6 +542,35 @@ one-off command, no app container started
    Пробы отправляют заголовок `Host: localhost`. Nextcloud может отвечать
    ошибкой на запросы с недоверенным доменом, а kubelet по умолчанию подставляет IP
    пода, поэтому `localhost` добавлен в `NEXTCLOUD_TRUSTED_DOMAINS`.
+
+### Исправление после проверки: у каждого сервиса своя конфигурация
+
+**Замечание преподавателя:** в Deployment'е Nextcloud вызывались переменные из
+чужих ConfigMap/Secret (`postgres-configmap`, `postgres-secret`), а
+микросервисы — про дублирование, а не переиспользование.
+
+**Что изменено:** Nextcloud больше не ссылается на объекты PostgreSQL.
+Параметры подключения к БД продублированы в его собственных объектах:
+
+| Переменная | PostgreSQL берёт из | Nextcloud берёт из |
+|------------|--------------------|--------------------|
+| `POSTGRES_DB` | `postgres-configmap` | `nextcloud-configmap` |
+| `POSTGRES_USER` | `postgres-secret` | `nextcloud-secret` |
+| `POSTGRES_PASSWORD` | `postgres-secret` | `nextcloud-secret` |
+
+Блоки `configMapKeyRef`/`secretKeyRef` на чужие объекты из Deployment'а
+убраны, остался только `envFrom` с `nextcloud-configmap` и `nextcloud-secret`.
+
+**Почему так правильно:** каждый сервис владеет своей конфигурацией и
+разворачивается, обновляется и удаляется независимо. Если команда БД
+переименует ключ или удалит свой ConfigMap, под Nextcloud не упадёт с
+`CreateContainerConfigError`. Ценой дублирования является то, что при смене
+пароля БД его нужно обновить в обоих Secret'ах — значения в манифестах
+сейчас совпадают.
+
+Вывод команд в разделе «Ход работы» снят до этого исправления: набор
+объектов в кластере тот же, изменились только ключи внутри `nextcloud-secret`
+и `nextcloud-configmap`.
 
 ### Дополнительные исправления примера
 
@@ -983,8 +1012,8 @@ init-контейнер.
 
 | Файл | Объекты |
 |------|---------|
-| `01-secret.yml` | Secret `notes-db-secret`: `POSTGRES_USER`, `POSTGRES_PASSWORD` |
-| `02-configmap.yml` | ConfigMap `notes-config`: `POSTGRES_DB`, `DB_HOST`, `DB_PORT` |
+| `01-secret.yml` | Secret `notes-db-secret` (для БД) и Secret `notes-api-secret` (для API): `POSTGRES_USER`, `POSTGRES_PASSWORD` |
+| `02-configmap.yml` | ConfigMap `notes-db-config` (для БД): `POSTGRES_DB`; ConfigMap `notes-config` (для API): `POSTGRES_DB`, `DB_HOST`, `DB_PORT` |
 | `03-db-pvc.yml` | PersistentVolumeClaim `notes-db-data` (1Gi) |
 | `04-db.yml` | Deployment `notes-db` + Service `notes-db` (ClusterIP) |
 | `05-api.yml` | Deployment `notes-api` + Service `notes-api` (NodePort 30080) |
@@ -997,7 +1026,7 @@ init-контейнер.
 | Кастомный образ | `notes-api:2.1.0` собирается из `Dockerfile.good` этого репозитория и не публикуется в registry |
 | Контейнер + init-контейнер | В поде `notes-api` два init-контейнера (`wait-for-db`, `migrate`) и основной контейнер `api` |
 | Volume | `notes-db` монтирует PVC `notes-db-data` в `/var/lib/postgresql/data` |
-| ConfigMap и/или Secret | Используются оба: `notes-config` и `notes-db-secret` подключаются через `envFrom` |
+| ConfigMap и/или Secret | Используются оба, у каждого сервиса свои: `notes-db` — `notes-db-config` + `notes-db-secret`, `notes-api` — `notes-config` + `notes-api-secret`; подключаются через `envFrom` |
 | Service | `notes-db` (ClusterIP) и `notes-api` (NodePort) |
 | Liveness/Readiness | У обоих Deployment: `notes-api` — HTTP-пробы, `notes-db` — `pg_isready` |
 | Лейблы помимо selector | Рекомендуемые лейблы Kubernetes `app.kubernetes.io/name`, `component`, `part-of`, `version` на всех объектах |
@@ -1034,6 +1063,14 @@ init-контейнер.
   сразу, поэтому старый под должен остановиться раньше, чем стартует новый.
 - `PGDATA` указывает на подкаталог тома. В корне тома может лежать
   `lost+found`, а `initdb` не работает в непустом каталоге.
+
+**Конфигурация по сервисам.** Каждый Deployment ссылается только на свои
+ConfigMap и Secret: `notes-db` — на `notes-db-config` и `notes-db-secret`,
+`notes-api` (вместе с init-контейнерами) — на `notes-config` и
+`notes-api-secret`. Имя БД, логин и пароль продублированы в объектах обоих
+сервисов, а не переиспользуются: так сервисы остаются независимыми (то же
+замечание преподавателя, что и в ЛР 3). Вывод команд в «Ход работы» снят до
+этого изменения, поэтому в нём ещё нет `notes-db-config` и `notes-api-secret`.
 
 **Безопасность.** Контейнеры с нашим образом работают от пользователя
 `app` (UID 10001) из `Dockerfile.good`: `runAsNonRoot: true`,

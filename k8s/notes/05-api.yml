@@ -42,7 +42,7 @@ spec:
             - configMapRef:
                 name: notes-config
             - secretRef:
-                name: notes-db-secret
+                name: notes-api-secret
         # 2. Создаём схему БД — аналог init-сервиса migrate из ЛР 2.
         - name: migrate
           image: notes-api:2.1.0 # собственный образ из Dockerfile.good
@@ -52,7 +52,7 @@ spec:
             - configMapRef:
                 name: notes-config
             - secretRef:
-                name: notes-db-secret
+                name: notes-api-secret
           securityContext:
             runAsUser: 10001 # пользователь app из Dockerfile.good
             runAsNonRoot: true
@@ -68,7 +68,7 @@ spec:
             - configMapRef:
                 name: notes-config
             - secretRef:
-                name: notes-db-secret
+                name: notes-api-secret
           securityContext:
             runAsUser: 10001 # пользователь app из Dockerfile.good
             runAsNonRoot: true

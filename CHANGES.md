@@ -1,5 +1,13 @@
 # CHANGES
 
+## Исправления после проверки
+
+- ЛР 3: Deployment Nextcloud больше не ссылается на `postgres-configmap` и
+  `postgres-secret`. `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
+  продублированы в `nextcloud-configmap` и `nextcloud-secret`.
+- ЛР 4: то же для Notes API: добавлены `notes-db-config` (для БД) и
+  `notes-api-secret` (для API), каждый Deployment использует только свои объекты.
+
 ## ЛР 4. More Kubernetes
 
 - Добавлен каталог `k8s/notes/`: Notes API + PostgreSQL в Kubernetes

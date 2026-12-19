@@ -35,7 +35,7 @@ spec:
               containerPort: 5432
           envFrom:
             - configMapRef:
-                name: notes-config # POSTGRES_DB
+                name: notes-db-config # POSTGRES_DB
             - secretRef:
                 name: notes-db-secret # POSTGRES_USER, POSTGRES_PASSWORD
           env:

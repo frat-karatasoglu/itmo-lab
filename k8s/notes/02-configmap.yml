@@ -1,12 +1,27 @@
-# Несекретные настройки — те же переменные, что в .env из ЛР 2.
+# У каждого сервиса свой ConfigMap. Имя БД продублировано и должно совпадать.
+
+# ConfigMap сервиса notes-db: какую базу создать при инициализации.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notes-db-config
+  labels:
+    app.kubernetes.io/name: notes-db
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: notes
+data:
+  POSTGRES_DB: "notes"
+---
+# ConfigMap сервиса notes-api: куда подключаться (те же переменные, что в .env из ЛР 2).
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: notes-config
   labels:
     app.kubernetes.io/name: notes-api
+    app.kubernetes.io/component: api
     app.kubernetes.io/part-of: notes
 data:
-  POSTGRES_DB: "notes"
+  POSTGRES_DB: "notes" # дубликат из notes-db-config
   DB_HOST: "notes-db" # имя Service БД — его резолвит DNS кластера
   DB_PORT: "5432"
